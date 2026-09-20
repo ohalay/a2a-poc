@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+
+    <!-- NuGet package metadata -->
+    <PackageId>TypeSafe.Sdk</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>TypeSafe SDK contributors</Authors>
+    <Description>A type-safe .NET SDK for the TypeSafe AI System One HTTP API (POST /v1/systemone), built on Refit.</Description>
+    <PackageTags>typesafe;ai;system-one;jev;refit;sdk</PackageTags>
+    <RepositoryUrl>https://docs.typesafe.ai</RepositoryUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Refit" Version="16.0.0" />
+    <PackageReference Include="Refit.HttpClientFactory" Version="16.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.12" />
+    <PackageReference Include="System.Text.Json" Version="10.0.12" />
+  </ItemGroup>
+
+</Project>

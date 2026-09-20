@@ -31,3 +31,7 @@ aspire-*.html
 # OS
 .DS_Store
 Thumbs.db
+
+# Agent
+.kiro/*
+.skills/*
