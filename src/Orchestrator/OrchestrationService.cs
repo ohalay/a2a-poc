@@ -38,8 +38,8 @@ public sealed class OrchestrationService(
     {
         var agents = await registry.GetAgents(ct);
 
-        // Categorize the request with TypeSafe FIRST and expose only the agent tools
-        // its categorization keeps. The local tool-calling LLM therefore never sees
+        // Score the request against every advertised skill FIRST and expose only the
+        // agent tools that survive. The local tool-calling LLM therefore never sees
         // irrelevant specialists.
         var catalog = ToolCatalog.FromAgents(agents);
         var selection = await toolSelector.SelectAsync(catalog, userMessage, thread.Turns, ct);
@@ -101,7 +101,7 @@ public sealed class OrchestrationService(
     /// <summary>Wraps a remote A2A agent as a callable tool for the orchestrator LLM.</summary>
     /// <param name="selectedSkills">
     /// Per-agent (keyed by card name) skill names TypeSafe judged relevant. When this agent has
-    /// an entry, the tool description is narrowed to just those skills (Option B), which sharpens
+    /// an entry, the tool description is narrowed to just those skills, which sharpens
     /// the local model's routing. When the agent is absent (TypeSafe disabled, fallback, or empty)
     /// the description falls back to the full card description + all skill names — the prior behavior.
     /// </summary>
@@ -145,7 +145,7 @@ public sealed class OrchestrationService(
         if (selectedSkills.TryGetValue(agent.Card!.Name!, out var kept) && kept.Count > 0)
         {
             var keptSet = new HashSet<string>(kept, StringComparer.OrdinalIgnoreCase);
-            var wh = agent.Card.Skills?
+            var lines = agent.Card.Skills?
                 .Where(s => !string.IsNullOrWhiteSpace(s.Name) && keptSet.Contains(s.Name!))
                 .Select(s => string.IsNullOrWhiteSpace(s.Description) ? s.Name! : $"{s.Name}: {s.Description}")
                 .ToList() ?? [];

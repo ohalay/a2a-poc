@@ -23,8 +23,12 @@ src/
   ServiceDefaults/    Shared Aspire wiring — OpenTelemetry (traces/metrics/logs), health, resilience
   Orchestrator/       The live orchestrator: minimal API + chat UI (HtmlUi.cs), LLM + DI wiring
                       (Program.cs), and the pipeline — OrchestrationService, AgentRegistry, ChatStore
+  Orchestrator/Jev/   Pre-LLM tool selection: ToolCatalog (skills → scorable rubrics), IToolSelector
+                      + ToolSelection, TypeSafeToolSelector (scores skills), AllToolsSelector (no-op)
   Agent.Assortment/   A2A server: catalog / product / active-assortment specialist (card: AssortmentSpecialist)
   Agent.SupplyChain/  A2A server: warehouse stock / shipment / velocity specialist (card: SupplyChainAnalyst)
+  TypeSafe.Sdk/       Refit client for the TypeSafe System One API (POST /v1/systemone). Targets
+                      net8.0 + carries NuGet metadata because it is meant to be publishable standalone.
   Shared/             ServiceNames + model id
 docs/
   architecture.md     Mermaid diagrams: topology, single-message flow, chat-history flow, tracing
@@ -63,9 +67,14 @@ Always run `dotnet build` after changes. The full build compiles all projects in
 ## How the orchestrator actually works
 
 `OrchestrationService.HandleAsync`:
-1. `registry.GetAgents()` → each `RemoteAgent(Card, A2AClient)` becomes an `AIFunction` via `ToTool`.
-   The tool's name is `Card.Name` and its description is `Card.Description` + skill names — this text is
-   what the LLM uses to route.
+1. `registry.GetAgents()` → `ToolCatalog.FromAgents` turns every advertised skill into a scorable
+   rubric, then `IToolSelector.SelectAsync` decides which agents survive. With a TypeSafe API key
+   configured this is one `POST /v1/systemone` call scoring each skill for relevance; without one it
+   is a pass-through that keeps every agent. Only the surviving agents become `AIFunction`s via
+   `ToTool`. The tool's name is `Card.Name`; its description is the narrowed set of relevant skills
+   when TypeSafe kept specific ones, otherwise `Card.Description` + all skill names — this text is
+   what the LLM uses to route. An agent whose card advertises **no** skills cannot be scored, so it
+   is always exposed rather than dropped.
 2. Builds the message list: system prompt + `thread.Turns.TakeLast(10)` replayed as real
    `user`/`assistant` `ChatMessage`s + the new user message. Appends the user turn to the thread.
 3. Wraps a `FunctionInvokingChatClient` (`MaximumIterationsPerRequest = 10`,
@@ -108,7 +117,8 @@ end-to-end trace tree is produced per request, viewable in the Aspire dashboard:
 
 ```
 POST /api/chat (Server)                  auto-instrumented ASP.NET Core span
-  orchestrate.history (Internal)         A2A.Orchestrator — the ONLY custom orchestrator span
+  orchestrate.tool_selection (Client)    A2A.Orchestrator — only when TypeSafe selection is active
+  orchestrate.history (Internal)         A2A.Orchestrator
   chat <model>                           the tool-calling LLM loop (Experimental.Microsoft.Extensions.AI)
     <tool call spans>                    FunctionInvokingChatClient invoking each agent tool
       <A2A client + HttpClient spans>    per-agent A2A call; injects W3C traceparent over HTTP
@@ -129,8 +139,10 @@ Conventions that keep this intact:
   `FunctionInvokingChatClient`; `Orchestrator/Program.cs` therefore does NOT call
   `UseFunctionInvocation` (that would run the loop twice). The agents' own `Program.cs` files DO call
   `UseFunctionInvocation`, because they rely on the automatic tool loop.
-- **The orchestrator emits only one custom span:** `orchestrate.history` (from `A2A.Orchestrator`),
-  tagged with `a2a.history.total_turns` / `a2a.history.replayed_turns`. There is no
+- **The orchestrator emits two custom spans:** `orchestrate.history` (from `A2A.Orchestrator`),
+  tagged with `a2a.history.total_turns` / `a2a.history.replayed_turns`, and — only when TypeSafe
+  tool selection is active — `orchestrate.tool_selection`, tagged with `a2a.tools.candidates`,
+  `a2a.tools.model`, `a2a.tools.selected` and `a2a.tools.source`. There is no
   `orchestrate.handle`, `orchestrate.aggregate`, or explicit `dispatch <Agent>` span — dispatch is a
   plain log line inside the agent tool function.
 - **The domain agents emit no custom spans** — they only log. To add an `A2A.Agent.<Name>.handle_task`
@@ -146,6 +158,24 @@ service falls back to `http://localhost:11434` when run standalone. Under Aspire
 `OLLAMA_ENDPOINT` (from `aspire.config.json`, then the env var, then its own fallback) and injects it
 into all three services. The checked-in `aspire.config.json` points at a specific local port — adjust
 it to your Ollama instance. The model must support **tool calling**.
+
+## Tool selection configuration
+
+Tool selection is **opt-in and degrades silently by design**, so check the startup log line
+(`Tool selection: TypeSafe ACTIVE` / `INACTIVE`) to see which mode you are in.
+
+The key is read from `TypeSafeApiKey` **or** `TypeSafe:ApiKey` (`TypeSafe__ApiKey`). `AppHost` holds it
+as an Aspire secret parameter defaulting to empty, so an unset key does not prompt or fail — it just
+registers `AllToolsSelector` and exposes every agent. Supply a real value via user-secrets, the
+`Parameters:TypeSafeApiKey` config key, or the `Parameters__TypeSafeApiKey` env var. Optional knobs
+live in the `ToolSelection` section: `Model` (default `jev-latest`), `RelevanceThreshold` (`0.6`),
+`HistoryTurns` (`4`), `FallbackToAllAgents` (`true`).
+
+`POST /api/tools/select` previews the scoring for a message without running a chat turn.
+
+Note the `RelevanceThreshold` is compared against a `ScoreQuestion` built with exactly **two**
+criteria, which is what makes the returned score a 0..1 relevance probability. Adding a third
+criterion rescales the score and silently changes what the threshold means.
 
 ## Adding a new domain agent
 
@@ -166,4 +196,6 @@ it to your Ollama instance. The model must support **tool calling**.
 
 - Do not commit unless explicitly asked.
 - Keep changes minimal and within the vertical slice being worked on.
-- This is a local, LLM-backed POC — no external network calls beyond the local Ollama endpoint.
+- This is a local, LLM-backed POC. All *inference* is local via Ollama. The one external dependency
+  is the optional TypeSafe tool-selection call (`api.typesafe.ai`), which sits on the `/api/chat`
+  critical path when an API key is configured and is skipped entirely when it is not.

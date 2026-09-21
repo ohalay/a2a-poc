@@ -20,21 +20,48 @@ public sealed record ToolSkill(string Key, string Rubric, string SkillName, stri
 public sealed class ToolCatalog
 {
     private readonly List<ToolSkill> skills;
+    private readonly List<RemoteAgent> agents;
+    private readonly List<RemoteAgent> unscorable;
 
-    private ToolCatalog(List<ToolSkill> skills) => this.skills = skills;
+    private ToolCatalog(List<ToolSkill> skills, List<RemoteAgent> agents, List<RemoteAgent> unscorable)
+    {
+        this.skills = skills;
+        this.agents = agents;
+        this.unscorable = unscorable;
+    }
 
+    /// <summary>One entry per advertised skill — the units TypeSafe scores.</summary>
     public IReadOnlyList<ToolSkill> Skills => skills;
 
-    public bool IsEmpty => skills.Count == 0;
+    /// <summary>
+    /// Every discovered agent in discovery order, whether or not it advertises skills.
+    /// Tracked separately from <see cref="Skills"/> so an agent with an empty card
+    /// <c>Skills</c> array is still exposable instead of silently vanishing.
+    /// </summary>
+    public IReadOnlyList<RemoteAgent> Agents => agents;
+
+    /// <summary>
+    /// Agents advertising no usable skill. TypeSafe has nothing to score for them, so they
+    /// are always exposed — absence of evidence is not evidence of irrelevance.
+    /// </summary>
+    public IReadOnlyList<RemoteAgent> UnscorableAgents => unscorable;
+
+    /// <summary>True when no agent advertises a scorable skill, so there is nothing to score.</summary>
+    public bool HasNoScorableSkills => skills.Count == 0;
 
     /// <summary>Builds one entry per skill of every discovered agent.</summary>
     public static ToolCatalog FromAgents(IReadOnlyCollection<RemoteAgent> agents)
     {
         var result = new List<ToolSkill>();
+        var allAgents = new List<RemoteAgent>();
+        var unscorable = new List<RemoteAgent>();
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var agent in agents)
         {
+            allAgents.Add(agent);
+            var skillsBefore = result.Count;
+
             foreach (var skill in agent.Card?.Skills ?? [])
             {
                 if (string.IsNullOrWhiteSpace(skill.Name))
@@ -51,23 +78,14 @@ public sealed class ToolCatalog
 
                 result.Add(new ToolSkill(key, BuildRubric(agent, skill.Name, skill.Description, skill.Tags), skill.Name, skill.Description, agent));
             }
-        }
 
-        return new ToolCatalog(result);
-    }
-
-    /// <summary>All distinct agents in the catalog, in first-seen order.</summary>
-    public IReadOnlyList<RemoteAgent> AllAgents()
-    {
-        var result = new List<RemoteAgent>();
-        foreach (var skill in skills)
-        {
-            if (!result.Contains(skill.Agent))
+            if (result.Count == skillsBefore)
             {
-                result.Add(skill.Agent);
+                unscorable.Add(agent);
             }
         }
-        return result;
+
+        return new ToolCatalog(result, allAgents, unscorable);
     }
 
     private static string BuildRubric(RemoteAgent agent, string name, string? description, IReadOnlyList<string>? tags)

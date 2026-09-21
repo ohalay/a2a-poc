@@ -18,8 +18,9 @@ public sealed record ToolSelection(
     string Source,
     IReadOnlyDictionary<string, IReadOnlyList<string>> SelectedSkills)
 {
+    /// <summary>Exposes every discovered agent (including those advertising no skills).</summary>
     public static ToolSelection All(ToolCatalog catalog, string source = "all") =>
-        new(catalog.AllAgents(),
+        new(catalog.Agents,
             new Dictionary<string, double>(),
             source,
             // No narrowing: the disabled/fallback path keeps the full card + all skills.

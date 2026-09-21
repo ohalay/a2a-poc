@@ -48,10 +48,10 @@ Content-Type: application/json
   "message": "What is the capital of France?"
 }
 
-### Tool selection (TypeSafe categorization preview)
-### Shows how a message is classified without running a chat turn: the winning
-### category, confidence, source, which tools would be exposed, per-category
-### relevance, and the available categories with their rubrics.
+### Tool selection (TypeSafe skill scoring preview)
+### Shows how a message is scored without running a chat turn: the decision source
+### (typesafe / fallback / all), the per-skill relevance scores, the skills kept per
+### agent, and the full skill catalog with the rubrics used for scoring.
 POST {{orchestrator}}/api/tools/select
 Content-Type: application/json
 

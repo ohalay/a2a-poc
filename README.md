@@ -57,8 +57,10 @@ src/
   AppHost/            .NET Aspire host — boots agents + orchestrator, injects agent URLs + Ollama env
   ServiceDefaults/    Shared OpenTelemetry, health, resilience wiring
   Orchestrator/       Minimal API + chat UI + the pipeline (OrchestrationService, AgentRegistry, ChatStore)
+  Orchestrator/Jev/   Optional pre-LLM tool selection (ToolCatalog, IToolSelector, TypeSafeToolSelector)
   Agent.Assortment/   A2A server — catalog / product specialist (AssortmentSpecialist)
   Agent.SupplyChain/  A2A server — warehouse stock / shipment specialist (SupplyChainAnalyst)
+  TypeSafe.Sdk/       Standalone Refit client for the TypeSafe System One API (POST /v1/systemone)
   Shared/             Service names + model id
 docs/architecture.md  Diagrams: topology, message flow, chat history, tracing
 ```
@@ -78,9 +80,19 @@ docs/architecture.md  Diagrams: topology, message flow, chat history, tracing
 |----------|---------|---------|
 | `OLLAMA_ENDPOINT` | `http://localhost:11434` | Ollama base URL. Must support tool calling. |
 | `OLLAMA_MODEL` | `llama3.2` | Model used by the orchestrator and agents. |
+| `TypeSafeApiKey` | *(empty)* | Optional. Enables TypeSafe skill scoring before the LLM sees any tool. Empty → every agent is exposed. Also read as `TypeSafe__ApiKey`. |
+| `TypeSafeBaseUrl` | `https://api.typesafe.ai` | Optional TypeSafe API override. |
+| `ToolSelection__Model` | `jev-latest` | TypeSafe model used for scoring. |
+| `ToolSelection__RelevanceThreshold` | `0.6` | Minimum per-skill score (0..1) for that skill's agent to be exposed. |
+| `ToolSelection__HistoryTurns` | `4` | Prior turns sent to TypeSafe as conversational state. |
+| `ToolSelection__FallbackToAllAgents` | `true` | When nothing scores above the threshold, expose all agents rather than none. |
 
 `AppHost` reads `OLLAMA_ENDPOINT` from `aspire.config.json` (adjust it to your instance) and injects it
 plus the resolved agent URLs into all services.
+
+Tool selection is optional and degrades silently, so the orchestrator logs which mode it started in
+(`Tool selection: TypeSafe ACTIVE` or `INACTIVE`). Pass the key as an Aspire parameter
+(`Parameters__TypeSafeApiKey`) or via user-secrets; it is never read from source.
 
 ## Run
 

@@ -225,7 +225,8 @@ What you see per `/api/chat` request, as one distributed trace tree:
 
 ```
 POST /api/chat (Server)                  auto-instrumented ASP.NET Core span
-  orchestrate.history (Internal)         A2A.Orchestrator — the only custom orchestrator span
+  orchestrate.tool_selection (Client)    A2A.Orchestrator — only when TypeSafe selection is active
+  orchestrate.history (Internal)         A2A.Orchestrator
   chat <model>                           the tool-calling LLM loop (Experimental.Microsoft.Extensions.AI)
     <tool call spans>                    FunctionInvokingChatClient invoking each agent tool
       <A2A client + HttpClient spans>    per-agent A2A call; W3C traceparent injected over HTTP
@@ -235,9 +236,11 @@ POST /api/chat (Server)                  auto-instrumented ASP.NET Core span
 
 Details and honest caveats:
 
-- The orchestrator emits exactly **one** custom span, `orchestrate.history` (from the
-  `A2A.Orchestrator` `ActivitySource`), tagged with `a2a.history.total_turns` and
-  `a2a.history.replayed_turns`. There is **no** `orchestrate.handle` root span, **no**
+- The orchestrator emits **two** custom spans, both from the `A2A.Orchestrator` `ActivitySource`:
+  `orchestrate.history`, tagged with `a2a.history.total_turns` and `a2a.history.replayed_turns`; and
+  `orchestrate.tool_selection`, emitted only when TypeSafe tool selection is active and tagged with
+  `a2a.tools.candidates`, `a2a.tools.model`, `a2a.tools.selected` and `a2a.tools.source`. There is
+  **no** `orchestrate.handle` root span, **no**
   `orchestrate.aggregate` span, and **no** explicit `dispatch <Agent>` span — the per-agent dispatch is
   a plain `LogInformation` line inside the tool function, not an `Activity`.
 - The `chat <model>` and tool-call spans come from `Experimental.Microsoft.Extensions.AI`, captured

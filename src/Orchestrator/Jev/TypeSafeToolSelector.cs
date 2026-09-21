@@ -25,8 +25,9 @@ public sealed class TypeSafeToolSelector(
         IReadOnlyList<ChatTurn> history,
         CancellationToken ct)
     {
-        if (catalog.IsEmpty)
+        if (catalog.HasNoScorableSkills)
         {
+            // Nothing to score (no agent advertises a skill) — expose whatever was discovered.
             return ToolSelection.All(catalog, "all");
         }
 
@@ -104,9 +105,9 @@ public sealed class TypeSafeToolSelector(
     private ToolSelection Interpret(ToolCatalog catalog, SystemOneResponse response)
     {
         var scores = new Dictionary<string, double>();
-        var agents = new List<RemoteAgent>();
+        var selected = new List<RemoteAgent>();
         // Per-agent (keyed by card name) skill names that scored high enough. Used to
-        // narrow each agent tool's description to only the relevant skills (Option B).
+        // narrow each agent tool's description to only the relevant skills.
         var selectedSkills = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
         foreach (var skill in catalog.Skills)
@@ -120,9 +121,9 @@ public sealed class TypeSafeToolSelector(
 
             if (score.Score >= options.RelevanceThreshold)
             {
-                if (!agents.Contains(skill.Agent))
+                if (!selected.Contains(skill.Agent))
                 {
-                    agents.Add(skill.Agent);
+                    selected.Add(skill.Agent);
                 }
 
                 var agentName = skill.Agent.Card!.Name!;
@@ -135,12 +136,20 @@ public sealed class TypeSafeToolSelector(
             }
         }
 
-        if (agents.Count > 0)
+        if (selected.Count > 0)
         {
             var kept = selectedSkills.ToDictionary(
                 kvp => kvp.Key,
                 kvp => (IReadOnlyList<string>)kvp.Value,
                 StringComparer.Ordinal);
+
+            // Agents with no scorable skill can't be judged, so they ride along rather
+            // than being silently dropped. They carry no entry in `kept`, so their tool
+            // description falls back to the full card text.
+            var agents = catalog.UnscorableAgents.Count == 0
+                ? selected
+                : [.. catalog.UnscorableAgents, .. selected.Where(a => !catalog.UnscorableAgents.Contains(a))];
+
             return new ToolSelection(agents, scores, "typesafe", kept);
         }
 
@@ -149,6 +158,6 @@ public sealed class TypeSafeToolSelector(
         // here — All() leaves SelectedSkills empty so tools keep the full card text.
         return options.FallbackToAllAgents
             ? ToolSelection.All(catalog, "fallback") with { Scores = scores }
-            : new ToolSelection([], scores, "typesafe", new Dictionary<string, IReadOnlyList<string>>());
+            : new ToolSelection(catalog.UnscorableAgents, scores, "typesafe", new Dictionary<string, IReadOnlyList<string>>());
     }
 }
