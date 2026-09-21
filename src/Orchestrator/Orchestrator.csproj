@@ -8,6 +8,7 @@
          intentionally to opt the agent-direct HTTP client out of the global
          resilience defaults. -->
     <NoWarn>$(NoWarn);EXTEXP0001</NoWarn>
+    <UserSecretsId>fbc2c3aa-3618-48af-aa00-b9d10eb5ff5a</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Shared\Shared.csproj" />
     <ProjectReference Include="..\ServiceDefaults\ServiceDefaults.csproj" />
+    <ProjectReference Include="..\TypeSafe.Sdk\TypeSafe.Sdk.csproj" />
   </ItemGroup>
 
 </Project>

@@ -13,6 +13,17 @@ var ollamaModel = builder.Configuration["OLLAMA_MODEL"]
     ?? Environment.GetEnvironmentVariable("OLLAMA_MODEL")
     ?? ServiceNames.OllamaModel;
 
+// --- Secrets --------------------------------------------------------------
+// TypeSafe API key, held as an Aspire secret parameter (masked in the dashboard
+// and stored in user-secrets / config, not in source). Injected into the
+// orchestrator as the TypeSafeApiKey env var below.
+// Optional: a default empty value is supplied so the AppHost doesn't prompt or
+// fail when the key isn't configured (e.g. local dev). A real value still wins
+// when set via the Parameters:TypeSafeApiKey config key, user-secrets, or the
+// Parameters__TypeSafeApiKey env var.
+var typeSafeApiKey = builder.AddParameter("TypeSafeApiKey", "", secret: true)
+    .WithDescription("TypeSafe API key (optional; empty when unset).");
+
 // --- Domain agents (A2A servers) ------------------------------------------
 // Each agent's endpoint/port comes from its launchSettings.json (Properties/).
 // Aspire allocates a free port, injects ASPNETCORE_URLS, and reverse-proxies to
@@ -44,6 +55,8 @@ var supplyChain = builder.AddProject<Projects.Agent_SupplyChain>(ServiceNames.Su
 builder.AddProject<Projects.Orchestrator>(ServiceNames.Orchestrator)
     .WithEnvironment("OLLAMA_ENDPOINT", ollamaEndpoint)
     .WithEnvironment("OLLAMA_MODEL", ollamaModel)
+    // Pass the TypeSafe API key secret through as an env var.
+    .WithEnvironment("TypeSafeApiKey", typeSafeApiKey)
     // Inject the resolved agent base URLs so the orchestrator can discover them.
     .WithEnvironment("AGENTS__0", assortment.GetEndpoint("http"))
     .WithEnvironment("AGENTS__1", supplyChain.GetEndpoint("http"))

@@ -48,6 +48,17 @@ Content-Type: application/json
   "message": "What is the capital of France?"
 }
 
+### Tool selection (TypeSafe categorization preview)
+### Shows how a message is classified without running a chat turn: the winning
+### category, confidence, source, which tools would be exposed, per-category
+### relevance, and the available categories with their rubrics.
+POST {{orchestrator}}/api/tools/select
+Content-Type: application/json
+
+{
+  "message": "Is winter coat stock aligned with the active catalog?"
+}
+
 ##############################################################################
 # ASSORTMENT AGENT (A2A server)
 # Catalog / product / store-coverage specialist.

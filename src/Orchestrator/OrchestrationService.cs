@@ -14,6 +14,7 @@ namespace Orchestrator;
 public sealed class OrchestrationService(
     AgentRegistry registry,
     IChatClient chatClient,
+    IToolSelector toolSelector,
     ILogger<OrchestrationService> logger)
 {
     // ActivitySource name is picked up by ServiceDefaults (AddSource("A2A*")),
@@ -37,7 +38,13 @@ public sealed class OrchestrationService(
     {
         var agents = await registry.GetAgents(ct);
 
-        var tools = agents
+        // Categorize the request with TypeSafe FIRST and expose only the agent tools
+        // its categorization keeps. The local tool-calling LLM therefore never sees
+        // irrelevant specialists.
+        var catalog = ToolCatalog.FromAgents(agents);
+        var selection = await toolSelector.SelectAsync(catalog, userMessage, thread.Turns, ct);
+
+        var tools = selection.Agents
             .Select(ToTool)
             .Cast<AITool>()
             .ToList();
@@ -80,7 +87,12 @@ public sealed class OrchestrationService(
 
         var response = await client.GetResponseAsync(
             messages,
-            new ChatOptions { Tools = tools, AllowMultipleToolCalls = true },
+            new ChatOptions
+            {
+                // Empty means TypeSafe judged no specialist relevant — answer directly.
+                Tools = tools.Count > 0 ? tools : null,
+                AllowMultipleToolCalls = true,
+            },
             ct);
 
         return response.Text;

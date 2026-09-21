@@ -42,6 +42,8 @@ builder.Services.AddSingleton<OrchestrationService>();
 
 builder.Services.AddSingleton<AgentRegistry>();
 
+builder.Services.AddToolSelection(builder.Configuration);
+
 var app = builder.Build();
 
 app.MapPost("/api/chat", async (ChatRequest request, ChatStore store, OrchestrationService orch, CancellationToken ct) =>
@@ -72,9 +74,27 @@ app.MapGet("/api/agents", async (AgentRegistry registry) =>
     }));
 });
 
+// Shows the TypeSafe skill scoring for a message without running a chat turn:
+// which skills exist, their relevance scores, and which agents would be exposed.
+app.MapPost("/api/tools/select", async (
+    ToolSelectionRequest request, AgentRegistry registry, IToolSelector selector, CancellationToken ct) =>
+{
+    var catalog = ToolCatalog.FromAgents(await registry.GetAgents(ct));
+    var selection = await selector.SelectAsync(catalog, request.Message, [], ct);
+
+    return Results.Ok(new
+    {
+        selection.Source,
+        Selected = selection.Agents.Select(a => a.Card.Name),
+        selection.Scores,
+        Skills = catalog.Skills.Select(s => new { s.Key, s.Rubric, Agent = s.Agent.Card?.Name }),
+    });
+});
+
 app.MapGet("/", () => Results.Content(HtmlUi.Page, "text/html"));
 
 app.Run();
 
 public record ChatRequest(string? ThreadId, string Message);
 public record ChatResponse(string ThreadId, string Answer);
+public record ToolSelectionRequest(string Message);
