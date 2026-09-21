@@ -105,6 +105,9 @@ public sealed class TypeSafeToolSelector(
     {
         var scores = new Dictionary<string, double>();
         var agents = new List<RemoteAgent>();
+        // Per-agent (keyed by card name) skill names that scored high enough. Used to
+        // narrow each agent tool's description to only the relevant skills (Option B).
+        var selectedSkills = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
         foreach (var skill in catalog.Skills)
         {
@@ -115,21 +118,37 @@ public sealed class TypeSafeToolSelector(
 
             scores[skill.Key] = score.Score;
 
-            if (score.Score >= options.RelevanceThreshold && !agents.Contains(skill.Agent))
+            if (score.Score >= options.RelevanceThreshold)
             {
-                agents.Add(skill.Agent);
+                if (!agents.Contains(skill.Agent))
+                {
+                    agents.Add(skill.Agent);
+                }
+
+                var agentName = skill.Agent.Card!.Name!;
+                if (!selectedSkills.TryGetValue(agentName, out var kept))
+                {
+                    kept = [];
+                    selectedSkills[agentName] = kept;
+                }
+                kept.Add(skill.SkillName);
             }
         }
 
         if (agents.Count > 0)
         {
-            return new ToolSelection(agents, scores, "typesafe");
+            var kept = selectedSkills.ToDictionary(
+                kvp => kvp.Key,
+                kvp => (IReadOnlyList<string>)kvp.Value,
+                StringComparer.Ordinal);
+            return new ToolSelection(agents, scores, "typesafe", kept);
         }
 
         // Nothing scored high enough: prefer exposing everything over silently
-        // crippling the orchestrator (unless explicitly turned off).
+        // crippling the orchestrator (unless explicitly turned off). No narrowing
+        // here — All() leaves SelectedSkills empty so tools keep the full card text.
         return options.FallbackToAllAgents
-            ? new ToolSelection(catalog.AllAgents(), scores, "fallback")
-            : new ToolSelection([], scores, "typesafe");
+            ? ToolSelection.All(catalog, "fallback") with { Scores = scores }
+            : new ToolSelection([], scores, "typesafe", new Dictionary<string, IReadOnlyList<string>>());
     }
 }

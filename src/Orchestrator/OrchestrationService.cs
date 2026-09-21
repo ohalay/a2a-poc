@@ -45,7 +45,7 @@ public sealed class OrchestrationService(
         var selection = await toolSelector.SelectAsync(catalog, userMessage, thread.Turns, ct);
 
         var tools = selection.Agents
-            .Select(ToTool)
+            .Select(agent => ToTool(agent, selection.SelectedSkills))
             .Cast<AITool>()
             .ToList();
 
@@ -99,9 +99,15 @@ public sealed class OrchestrationService(
     }
 
     /// <summary>Wraps a remote A2A agent as a callable tool for the orchestrator LLM.</summary>
-    private AIFunction ToTool(RemoteAgent agent)
+    /// <param name="selectedSkills">
+    /// Per-agent (keyed by card name) skill names TypeSafe judged relevant. When this agent has
+    /// an entry, the tool description is narrowed to just those skills (Option B), which sharpens
+    /// the local model's routing. When the agent is absent (TypeSafe disabled, fallback, or empty)
+    /// the description falls back to the full card description + all skill names — the prior behavior.
+    /// </summary>
+    private AIFunction ToTool(RemoteAgent agent, IReadOnlyDictionary<string, IReadOnlyList<string>> selectedSkills)
     {
-        var skills = string.Join(", ", agent.Card!.Skills?.Select(s => s.Name) ?? []);
+        var description = BuildToolDescription(agent, selectedSkills);
 
         // The 'request' parameter is described so the model passes a full
         // natural-language sub-task to the agent, not a list of tool/skill names.
@@ -124,10 +130,33 @@ public sealed class OrchestrationService(
             }
         };
 
-        return AIFunctionFactory.Create(
-            dispatch,
-            agent.Card.Name,
-            $"Ask the {agent.Card.Name} specialist. {agent.Card.Description} Skills: {skills}.");
+        return AIFunctionFactory.Create(dispatch, agent.Card.Name, description);
+    }
+
+    /// <summary>
+    /// Builds the tool description the orchestrator LLM routes on. If TypeSafe kept a
+    /// specific set of skills for this agent, describe only those (name + description);
+    /// otherwise use the full card description + every skill name (the pre-TypeSafe behavior).
+    /// </summary>
+    private static string BuildToolDescription(
+        RemoteAgent agent,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> selectedSkills)
+    {
+        if (selectedSkills.TryGetValue(agent.Card!.Name!, out var kept) && kept.Count > 0)
+        {
+            var keptSet = new HashSet<string>(kept, StringComparer.OrdinalIgnoreCase);
+            var wh = agent.Card.Skills?
+                .Where(s => !string.IsNullOrWhiteSpace(s.Name) && keptSet.Contains(s.Name!))
+                .Select(s => string.IsNullOrWhiteSpace(s.Description) ? s.Name! : $"{s.Name}: {s.Description}")
+                .ToList() ?? [];
+
+            var skillText = lines.Count > 0 ? string.Join(" ", lines) : string.Join(", ", kept);
+            return $"Ask the {agent.Card.Name} specialist. Relevant capabilities: {skillText}";
+        }
+
+        // No narrowing (TypeSafe disabled / fallback / empty): full card + all skill names.
+        var allSkills = string.Join(", ", agent.Card.Skills?.Select(s => s.Name) ?? []);
+        return $"Ask the {agent.Card.Name} specialist. {agent.Card.Description} Skills: {allSkills}.";
     }
 
     private static string ExtractText(SendMessageResponse response)

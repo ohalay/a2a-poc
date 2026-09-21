@@ -6,13 +6,24 @@ namespace Orchestrator;
 /// <param name="Agents">The agents to expose as tools. Empty means "answer directly".</param>
 /// <param name="Scores">Per-skill relevance score (0..1), for diagnostics/tracing.</param>
 /// <param name="Source">Who decided: <c>typesafe</c>, <c>fallback</c> or <c>all</c>.</param>
+/// <param name="SelectedSkills">
+/// Per-agent (keyed by <see cref="AgentCard.Name"/>) list of the skill names TypeSafe kept.
+/// Used to narrow each agent tool's description to only the relevant skills. An agent absent
+/// from this map (or mapped to an empty list) means "do not narrow" — the tool falls back to
+/// the full card description + all skills (the behavior when TypeSafe is disabled/fallback).
+/// </param>
 public sealed record ToolSelection(
     IReadOnlyList<RemoteAgent> Agents,
     IReadOnlyDictionary<string, double> Scores,
-    string Source)
+    string Source,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> SelectedSkills)
 {
     public static ToolSelection All(ToolCatalog catalog, string source = "all") =>
-        new(catalog.AllAgents(), new Dictionary<string, double>(), source);
+        new(catalog.AllAgents(),
+            new Dictionary<string, double>(),
+            source,
+            // No narrowing: the disabled/fallback path keeps the full card + all skills.
+            new Dictionary<string, IReadOnlyList<string>>());
 }
 
 /// <summary>Chooses which agent tools to hand to the orchestrator LLM for a given request.</summary>

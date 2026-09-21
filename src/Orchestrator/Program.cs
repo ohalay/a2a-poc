@@ -85,9 +85,14 @@ app.MapPost("/api/tools/select", async (
     return Results.Ok(new
     {
         selection.Source,
-        Selected = selection.Agents.Select(a => a.Card.Name),
         selection.Scores,
-        Skills = catalog.Skills.Select(s => new { s.Key, s.Rubric, Agent = s.Agent.Card?.Name }),
+        selection.SelectedSkills,
+        Skills = catalog.Skills.Select(s => new 
+        { 
+            Agent = s.Agent.Card?.Name,
+            Name = s.Key,
+            Description = s.Rubric,
+        }),
     });
 });
 

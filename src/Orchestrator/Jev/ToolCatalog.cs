@@ -7,8 +7,10 @@ namespace Orchestrator;
 /// </summary>
 /// <param name="Key">Stable, API-safe id. Sent to TypeSafe as the score question id.</param>
 /// <param name="Rubric">What the skill does — the text TypeSafe scores the request against.</param>
+/// <param name="SkillName">The skill's original (unsanitized) display name from the agent card.</param>
+/// <param name="SkillDescription">The skill's description from the agent card, if any.</param>
 /// <param name="Agent">The remote agent that provides this skill.</param>
-public sealed record ToolSkill(string Key, string Rubric, RemoteAgent Agent);
+public sealed record ToolSkill(string Key, string Rubric, string SkillName, string? SkillDescription, RemoteAgent Agent);
 
 /// <summary>
 /// A flat catalog of the skills advertised by the discovered agents. Card-driven
@@ -47,7 +49,7 @@ public sealed class ToolCatalog
                     key += "_";
                 }
 
-                result.Add(new ToolSkill(key, BuildRubric(agent, skill.Name, skill.Description, skill.Tags), agent));
+                result.Add(new ToolSkill(key, BuildRubric(agent, skill.Name, skill.Description, skill.Tags), skill.Name, skill.Description, agent));
             }
         }
 
